@@ -1,0 +1,13 @@
+# Core Web Framework & Real-Time Streaming
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+python-multipart>=0.0.12
+websockets>=13.0
+pydantic>=2.9.0
+
+# Computer Vision & Deep Learning (YOLOv11)
+ultralytics>=8.3.0
+opencv-python>=4.10.0
+numpy>=1.26.0
+pillow>=10.4.0
+PyYAML>=6.0.2

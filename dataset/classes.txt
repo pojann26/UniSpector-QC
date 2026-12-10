@@ -1,0 +1,6 @@
+bulging
+can
+dent_body
+dent_seam
+leak
+rust

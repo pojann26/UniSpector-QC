@@ -1,0 +1,34 @@
+{
+  "timestamp_utc": "2026-12-10T11:15:11.691148+00:00",
+  "base_model": "yolo11n.pt",
+  "weights_path": "C:\\Users\\fauza\\OneDrive\\Documents\\Kuliah\\SEMESTER 5\\Viskom\\Tubes Akhir\\weights\\best.pt",
+  "run_dir": "C:\\Users\\fauza\\OneDrive\\Documents\\Kuliah\\SEMESTER 5\\Viskom\\Tubes Akhir\\runs\\detect\\can_defect_v12",
+  "dataset": {
+    "data_yaml": "C:\\Users\\fauza\\OneDrive\\Documents\\Kuliah\\SEMESTER 5\\Viskom\\Tubes Akhir\\dataset\\data.yaml",
+    "train_images": 1902,
+    "val_images": 181,
+    "classes": {
+      "0": "bulging",
+      "1": "can",
+      "2": "dent_body",
+      "3": "dent_seam",
+      "4": "leak",
+      "5": "rust"
+    }
+  },
+  "hyperparameters": {
+    "epochs": 40,
+    "imgsz": 640,
+    "batch": 16,
+    "lr0": 0.01,
+    "freeze": 0,
+    "device": "0 (NVIDIA GeForce RTX 4060 Laptop GPU)"
+  },
+  "metrics": {
+    "mAP50": 0.55451,
+    "mAP50_95": 0.37048,
+    "precision": 0.65098,
+    "recall": 0.54294,
+    "f1_score": 0.59207
+  }
+}

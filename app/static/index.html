@@ -1,0 +1,1869 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>UniSpector-QC — Surface Defect Detection</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Public+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Public Sans"', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+          },
+          colors: {
+            paper: '#FFFFFF',
+            canvas: '#FAFAFA',
+            subtle: '#F4F4F2',
+            hairline: '#E5E5E0',
+            ink: '#111111',
+            muted: '#5C5C56',
+            faint: '#8E8E87',
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    :root {
+      color-scheme: light;
+      --bg-paper: #FFFFFF;
+      --bg-canvas: #FAFAFA;
+      --bg-subtle: #F4F4F2;
+      --border-hairline: #E5E5E0;
+      --ink-primary: #111111;
+      --ink-muted: #5C5C56;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      background-color: var(--bg-paper);
+      color: var(--ink-primary);
+      font-family: "Public Sans", system-ui, -apple-system, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      margin: 0;
+    }
+
+    ::selection {
+      background: #111111;
+      color: #FFFFFF;
+    }
+
+    :focus-visible {
+      outline: 2px solid #111111;
+      outline-offset: 2px;
+    }
+
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Minimal monochrome scrollbars */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #D4D4CE;
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #9E9E96;
+    }
+
+    /* Minimal precision range slider */
+    input[type="range"].qc-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 2px;
+      background: #D4D4CE;
+      cursor: pointer;
+    }
+    input[type="range"].qc-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      background: #111111;
+      border: 2px solid #FFFFFF;
+      box-shadow: 0 0 0 1px #111111;
+      cursor: pointer;
+      transition: transform 140ms ease;
+    }
+    input[type="range"].qc-slider::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+    }
+    input[type="range"].qc-slider::-moz-range-thumb {
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      background: #111111;
+      border: 2px solid #FFFFFF;
+      box-shadow: 0 0 0 1px #111111;
+      cursor: pointer;
+    }
+
+    .dropzone-active {
+      border-color: #111111 !important;
+      background-color: #F4F4F2 !important;
+    }
+
+    @keyframes pulse-live {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.25; }
+    }
+    .animate-live-dot {
+      animation: pulse-live 1.4s ease-in-out infinite;
+    }
+
+    @keyframes shimmer {
+      0% { background-position: -200% 0; }
+      100% { background-position: 200% 0; }
+    }
+    .skeleton-bar {
+      background: linear-gradient(90deg, #F0F0EC 25%, #E4E4DE 50%, #F0F0EC 75%);
+      background-size: 200% 100%;
+      animation: shimmer 1.35s infinite linear;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col bg-paper text-ink">
+
+  <!-- Minimalist Top Header -->
+  <header class="sticky top-0 z-30 h-14 bg-paper/95 backdrop-blur-sm border-b border-hairline px-5 lg:px-8 flex items-center justify-between gap-4">
+    <div class="flex items-center gap-3 min-w-0">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" class="text-ink shrink-0" aria-hidden="true">
+        <circle cx="12" cy="12" r="9.5"></circle>
+        <circle cx="12" cy="12" r="4.5"></circle>
+        <circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"></circle>
+        <path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3" stroke-linecap="round"></path>
+      </svg>
+      <div class="flex items-baseline gap-2.5 truncate">
+        <h1 class="text-[15px] font-semibold tracking-tight text-ink">UniSpector-QC</h1>
+        <span class="hidden sm:inline text-xs text-faint">Surface Defect Inspection</span>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-4 shrink-0">
+      <div class="hidden md:flex items-center gap-2 text-xs font-mono text-muted">
+        <span class="w-1.5 h-1.5 rounded-full bg-ink"></span>
+        <span id="hardware-label">Initializing</span>
+      </div>
+
+      <button
+        id="btn-reload-weights"
+        type="button"
+        title="Re-check weights/best.pt and reload model"
+        class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-hairline hover:border-ink bg-paper text-xs font-medium text-ink transition-colors duration-150 disabled:opacity-40"
+      >
+        <svg id="reload-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+          <path d="M3 3v5h5"></path>
+          <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"></path>
+          <path d="M16 16h5v5"></path>
+        </svg>
+        <span class="hidden sm:inline">Reload Weights</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Minimal Demo Mode Notice Strip (shown only when weights/best.pt is absent) -->
+  <div id="demo-banner" class="hidden bg-[#FEFCE8] border-b border-[#FDE68A] px-5 lg:px-8 py-2">
+    <div class="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-2 text-xs text-[#713F12]">
+      <div class="flex items-center gap-2.5">
+        <span class="px-1.5 py-0.5 rounded bg-[#FEF08A] text-[#713F12] font-mono text-[10px] font-medium uppercase tracking-wide shrink-0">
+          Demo Mode
+        </span>
+        <span id="demo-banner-text">
+          Demo Mode (Pretrained YOLOv11n) — Place trained best.pt in weights/ for Custom Defect Detection
+        </span>
+      </div>
+      <span class="font-mono text-[11px] text-[#854D0E]">weights/best.pt</span>
+    </div>
+  </div>
+
+  <!-- Frameless Typographic Telemetry Strip -->
+  <section aria-label="Live QC Telemetry" class="border-b border-hairline bg-canvas">
+    <div class="max-w-[1440px] mx-auto px-5 lg:px-8 grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-hairline">
+
+      <!-- Active Model -->
+      <div class="py-3.5 lg:pr-6 flex flex-col gap-0.5">
+        <div class="flex items-center justify-between text-[11px] text-faint">
+          <span>Active Model</span>
+          <span id="telemetry-model-tag" class="font-mono text-[10px] uppercase tracking-wide text-muted">LOADING</span>
+        </div>
+        <div id="telemetry-model" class="text-sm font-semibold text-ink truncate">Loading weights...</div>
+        <div id="telemetry-classes" class="text-[11px] font-mono text-muted truncate">-- classes</div>
+      </div>
+
+      <!-- Throughput -->
+      <div class="py-3.5 pl-4 lg:px-6 flex flex-col gap-0.5">
+        <div class="flex items-center justify-between text-[11px] text-faint">
+          <span>Throughput</span>
+          <span class="font-mono text-[10px] text-faint">YOLOv11</span>
+        </div>
+        <div class="flex items-baseline gap-1.5">
+          <span id="telemetry-fps" class="text-lg font-semibold font-mono tabular-nums text-ink">--.-</span>
+          <span class="text-[11px] font-mono text-muted">FPS</span>
+        </div>
+        <div id="telemetry-latency" class="text-[11px] font-mono tabular-nums text-muted">Inference -- ms</div>
+      </div>
+
+      <!-- Defects Detected -->
+      <div class="py-3.5 lg:px-6 flex flex-col gap-0.5">
+        <div class="flex items-center justify-between text-[11px] text-faint">
+          <span>Defects Detected</span>
+          <span id="telemetry-conf-pill" class="font-mono text-[10px] tabular-nums text-muted">conf &ge; 0.35</span>
+        </div>
+        <div class="flex items-baseline gap-1.5">
+          <span id="telemetry-defects" class="text-lg font-semibold font-mono tabular-nums text-ink">0</span>
+          <span id="telemetry-defects-unit" class="text-[11px] text-muted">detections</span>
+        </div>
+        <div id="telemetry-defects-sub" class="text-[11px] text-muted truncate">Awaiting input</div>
+      </div>
+
+      <!-- QC Status -->
+      <div class="py-3.5 pl-4 lg:pl-6 flex flex-col gap-0.5">
+        <div class="flex items-center justify-between text-[11px] text-faint">
+          <span>QC Status</span>
+          <span id="telemetry-mode-label" class="font-mono text-[10px] uppercase text-faint">WEBCAM</span>
+        </div>
+        <div class="flex items-center gap-2 pt-0.5">
+          <span id="telemetry-qc-dot" class="w-2 h-2 rounded-full bg-faint shrink-0"></span>
+          <span id="telemetry-qc-status" class="text-sm sm:text-[15px] font-semibold tracking-tight text-muted">STANDBY</span>
+        </div>
+        <div id="telemetry-qc-sub" class="text-[11px] text-muted truncate">Start camera or upload media</div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- Primary Two-Column Architectural Workspace -->
+  <main class="flex-1 w-full max-w-[1440px] mx-auto px-5 lg:px-8 py-6">
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+
+      <!-- LEFT 8 COLS: Inspection Stage -->
+      <section class="lg:col-span-8 flex flex-col gap-4">
+
+        <!-- Single Unified Navigation + Controls Bar -->
+        <div class="border-b border-hairline flex flex-wrap items-center justify-between gap-4">
+          <!-- Mode Tabs -->
+          <div role="tablist" aria-label="Inference Modes" class="flex items-center gap-6 -mb-px">
+            <button
+              id="tab-btn-webcam"
+              role="tab"
+              aria-selected="true"
+              aria-controls="panel-webcam"
+              data-mode="webcam"
+              type="button"
+              class="mode-tab pb-3 text-sm font-semibold text-ink border-b-2 border-ink transition-colors duration-150 whitespace-nowrap"
+            >
+              Real-Time Webcam
+            </button>
+
+            <button
+              id="tab-btn-image"
+              role="tab"
+              aria-selected="false"
+              aria-controls="panel-image"
+              data-mode="image"
+              type="button"
+              class="mode-tab pb-3 text-sm font-medium text-faint hover:text-ink border-b-2 border-transparent transition-colors duration-150 whitespace-nowrap"
+            >
+              Image Inspection
+            </button>
+
+            <button
+              id="tab-btn-video"
+              role="tab"
+              aria-selected="false"
+              aria-controls="panel-video"
+              data-mode="video"
+              type="button"
+              class="mode-tab pb-3 text-sm font-medium text-faint hover:text-ink border-b-2 border-transparent transition-colors duration-150 whitespace-nowrap"
+            >
+              Video Inspection
+            </button>
+          </div>
+
+          <!-- Inline Controls: Confidence + Boxes -->
+          <div class="flex flex-wrap items-center gap-5 pb-2.5">
+            <div class="flex items-center gap-2.5">
+              <label for="conf-slider" class="text-xs text-muted">Confidence</label>
+              <input
+                id="conf-slider"
+                type="range"
+                min="0.10"
+                max="0.95"
+                step="0.01"
+                value="0.35"
+                class="qc-slider w-28 sm:w-32"
+              />
+              <span id="conf-value" class="font-mono text-xs font-medium tabular-nums text-ink w-9 text-right">0.35</span>
+            </div>
+
+            <div class="h-3.5 w-px bg-hairline hidden sm:block"></div>
+
+            <div class="flex items-center gap-2">
+              <span class="text-xs text-muted">Boxes</span>
+              <button
+                id="toggle-boxes"
+                type="button"
+                role="switch"
+                aria-checked="true"
+                aria-label="Toggle bounding boxes and labels"
+                class="relative inline-flex h-[18px] w-8 shrink-0 cursor-pointer items-center rounded-full bg-ink transition-colors duration-150"
+              >
+                <span id="toggle-boxes-knob" class="inline-block h-3 w-3 transform rounded-full bg-paper translate-x-[17px] transition-transform duration-150"></span>
+              </button>
+              <span id="toggle-boxes-text" class="font-mono text-[11px] text-ink w-6">ON</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB PANEL 1: Real-Time Webcam -->
+        <div id="panel-webcam" role="tabpanel" aria-labelledby="tab-btn-webcam" class="flex flex-col gap-3.5">
+          <div class="relative w-full aspect-video min-h-[360px] rounded border border-hairline bg-canvas overflow-hidden flex items-center justify-center">
+            <canvas id="webcam-canvas" class="hidden w-full h-full object-contain bg-[#0E0E0E]"></canvas>
+            <video id="webcam-video" autoplay playsinline muted class="hidden"></video>
+
+            <!-- Minimal Live Overlay -->
+            <div id="webcam-hud" class="hidden absolute top-3 left-3 right-3 flex items-center justify-between pointer-events-none">
+              <div class="inline-flex items-center gap-2 px-2.5 py-1 rounded bg-paper/90 border border-hairline text-[11px] font-mono text-ink tabular-nums">
+                <span class="w-1.5 h-1.5 rounded-full bg-ink animate-live-dot"></span>
+                <span>LIVE</span>
+                <span class="text-hairline">|</span>
+                <span id="webcam-hud-fps">0.0 FPS</span>
+              </div>
+              <div id="webcam-hud-verdict" class="px-2.5 py-1 rounded bg-paper/90 border border-hairline text-[11px] font-mono font-medium text-ink">
+                PASS
+              </div>
+            </div>
+
+            <!-- Minimal Empty State -->
+            <div id="webcam-empty" class="flex flex-col items-center text-center px-6 max-w-sm gap-3">
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" class="text-faint">
+                <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"></path>
+                <circle cx="12" cy="13" r="3"></circle>
+              </svg>
+              <div>
+                <h2 class="text-sm font-semibold text-ink">Live Camera Inspection</h2>
+                <p class="text-xs text-muted mt-1 leading-relaxed">
+                  Stream frames via WebSocket for real-time YOLOv11 detection and live 2D FFT spectral inspection.
+                </p>
+              </div>
+              <button
+                id="btn-start-webcam-cta"
+                type="button"
+                class="mt-1 inline-flex items-center gap-2 px-4 py-2 rounded bg-ink hover:bg-[#2A2A2A] text-paper text-xs font-medium transition-colors duration-150"
+              >
+                Start Camera
+              </button>
+            </div>
+
+            <!-- Webcam Error -->
+            <div id="webcam-error" class="hidden absolute inset-x-4 bottom-4 px-3.5 py-2.5 rounded bg-paper border border-red-300 text-xs text-red-700">
+              <span id="webcam-error-msg">Camera permission denied or device unavailable.</span>
+            </div>
+          </div>
+
+          <!-- Webcam Controls Footer -->
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-2">
+              <button
+                id="btn-toggle-webcam"
+                type="button"
+                class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded bg-ink hover:bg-[#2A2A2A] text-paper font-medium text-xs transition-colors duration-150"
+              >
+                <span id="btn-toggle-webcam-text">Start Stream</span>
+              </button>
+
+              <button
+                id="btn-webcam-snapshot"
+                type="button"
+                disabled
+                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-paper hover:bg-subtle border border-hairline hover:border-ink text-ink font-medium text-xs transition-colors duration-150 disabled:opacity-35 disabled:hover:border-hairline disabled:cursor-not-allowed"
+              >
+                <span>Snapshot &amp; Inspect FFT</span>
+              </button>
+
+              <select
+                id="webcam-device-select"
+                aria-label="Select camera device"
+                class="hidden px-2.5 py-1.5 rounded bg-paper border border-hairline text-xs text-ink max-w-[200px]"
+              ></select>
+            </div>
+
+            <label class="inline-flex items-center gap-2 text-xs text-muted cursor-pointer select-none">
+              <input id="chk-auto-fft" type="checkbox" checked class="accent-[#111111] rounded border-hairline" />
+              <span>Auto-update FFT (1 Hz)</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- TAB PANEL 2: Image Inspection -->
+        <div id="panel-image" role="tabpanel" aria-labelledby="tab-btn-image" class="hidden flex flex-col gap-3.5">
+          <div
+            id="image-dropzone"
+            tabindex="0"
+            role="button"
+            aria-label="Upload surface image for inspection"
+            class="w-full min-h-[360px] rounded border border-dashed border-[#CCCCC4] hover:border-ink bg-canvas px-6 py-12 flex flex-col items-center justify-center text-center gap-2.5 cursor-pointer transition-colors duration-150"
+          >
+            <input id="image-file-input" type="file" accept="image/*" class="hidden" />
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" class="text-faint">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="17 8 12 3 7 8"></polyline>
+              <line x1="12" y1="3" x2="12" y2="15"></line>
+            </svg>
+            <div>
+              <p class="text-sm font-medium text-ink">Drop an image here, click to browse, or paste (Ctrl+V)</p>
+              <p class="text-xs text-faint mt-1">JPG, PNG, BMP, WebP up to 25 MB</p>
+            </div>
+          </div>
+
+          <!-- Image Loading State -->
+          <div id="image-loading" class="hidden rounded border border-hairline bg-canvas p-6 flex flex-col gap-3">
+            <div class="flex items-center justify-between text-xs font-mono text-muted">
+              <span>Running YOLOv11 inference &amp; 2D FFT extraction...</span>
+              <span>PROCESSING</span>
+            </div>
+            <div class="w-full h-72 rounded skeleton-bar"></div>
+          </div>
+
+          <!-- Image Result Viewport -->
+          <div id="image-result-container" class="hidden flex flex-col gap-3">
+            <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-hairline">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <span id="image-qc-badge" class="px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-subtle text-ink border border-hairline">
+                  PASS
+                </span>
+                <span id="image-filename" class="text-xs font-medium text-ink truncate">image.jpg</span>
+                <span id="image-dimensions" class="hidden sm:inline text-[11px] font-mono text-faint tabular-nums"></span>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-2">
+                <button
+                  id="btn-image-compare"
+                  type="button"
+                  class="px-2.5 py-1 rounded border border-hairline hover:border-ink text-xs text-ink transition-colors"
+                >
+                  Original
+                </button>
+                <button
+                  id="btn-image-full-fft"
+                  type="button"
+                  title="Compute 2D FFT & radial spectrum across the entire image surface"
+                  class="px-2.5 py-1 rounded border border-hairline hover:border-ink text-xs text-ink transition-colors"
+                >
+                  Full-Surface FFT
+                </button>
+                <a
+                  id="btn-image-download"
+                  href="#"
+                  download="unispector_annotated.jpg"
+                  class="px-2.5 py-1 rounded border border-hairline hover:border-ink text-xs text-ink transition-colors"
+                >
+                  Download
+                </a>
+                <button
+                  id="btn-image-reset"
+                  type="button"
+                  class="px-2.5 py-1 rounded bg-ink hover:bg-[#2A2A2A] text-paper text-xs font-medium transition-colors"
+                >
+                  New Image
+                </button>
+              </div>
+            </div>
+
+            <div class="w-full min-h-[340px] max-h-[560px] rounded border border-hairline bg-canvas flex items-center justify-center overflow-hidden p-2">
+              <img id="image-output" src="" alt="Annotated surface inspection output" class="max-h-[536px] max-w-full object-contain" />
+            </div>
+          </div>
+
+          <div id="image-error" class="hidden px-3.5 py-2.5 rounded bg-paper border border-red-300 text-xs text-red-700"></div>
+        </div>
+
+        <!-- TAB PANEL 3: Video Inspection -->
+        <div id="panel-video" role="tabpanel" aria-labelledby="tab-btn-video" class="hidden flex flex-col gap-3.5">
+          <div
+            id="video-dropzone"
+            tabindex="0"
+            role="button"
+            aria-label="Upload MP4 video for frame-by-frame inspection"
+            class="w-full min-h-[360px] rounded border border-dashed border-[#CCCCC4] hover:border-ink bg-canvas px-6 py-12 flex flex-col items-center justify-center text-center gap-2.5 cursor-pointer transition-colors duration-150"
+          >
+            <input id="video-file-input" type="file" accept="video/mp4,video/quicktime,video/x-msvideo,video/webm,.mp4,.mov,.avi,.mkv,.webm" class="hidden" />
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" class="text-faint">
+              <path d="m22 8-6 4 6 4V8Z"></path>
+              <rect width="14" height="12" x="2" y="6" rx="2" ry="2"></rect>
+            </svg>
+            <div>
+              <p class="text-sm font-medium text-ink">Drop an .mp4 video here, or click to select</p>
+              <p class="text-xs text-faint mt-1">Frame-by-frame YOLOv11 inspection up to 250 MB</p>
+            </div>
+          </div>
+
+          <!-- Selected Video Ready Bar -->
+          <div id="video-selected-bar" class="hidden flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 rounded bg-canvas border border-hairline">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span class="font-mono text-[10px] px-1.5 py-0.5 rounded bg-subtle border border-hairline text-muted">VIDEO</span>
+              <span id="video-selected-name" class="text-xs font-medium text-ink truncate">clip.mp4</span>
+              <span id="video-selected-size" class="text-[11px] font-mono text-faint tabular-nums shrink-0"></span>
+            </div>
+            <div class="flex items-center gap-2">
+              <button
+                id="btn-video-clear"
+                type="button"
+                class="px-3 py-1.5 rounded border border-hairline hover:border-ink text-xs text-ink"
+              >
+                Clear
+              </button>
+              <button
+                id="btn-video-process"
+                type="button"
+                class="px-3.5 py-1.5 rounded bg-ink hover:bg-[#2A2A2A] text-paper font-medium text-xs transition-colors"
+              >
+                Process Video
+              </button>
+            </div>
+          </div>
+
+          <!-- Video Processing State -->
+          <div id="video-processing" class="hidden rounded border border-hairline bg-canvas p-6 flex flex-col gap-3">
+            <div class="flex items-center justify-between text-xs font-mono text-muted">
+              <span>Inspecting frames with YOLOv11...</span>
+              <span>ENCODING</span>
+            </div>
+            <div class="w-full h-1.5 rounded-full overflow-hidden bg-subtle">
+              <div class="h-full w-full skeleton-bar"></div>
+            </div>
+            <p class="text-xs text-faint">Duration depends on frame count and resolution.</p>
+          </div>
+
+          <!-- Video Results View -->
+          <div id="video-result-container" class="hidden flex flex-col gap-4">
+            <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-hairline">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <span id="video-qc-badge" class="px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-subtle text-ink border border-hairline">
+                  PASS
+                </span>
+                <span id="video-result-name" class="text-xs font-medium text-ink truncate">output.mp4</span>
+                <span id="video-codec-tag" class="hidden sm:inline font-mono text-[11px] text-faint"></span>
+              </div>
+              <div class="flex items-center gap-2">
+                <a
+                  id="btn-video-download"
+                  href="#"
+                  download
+                  class="px-3 py-1 rounded bg-ink hover:bg-[#2A2A2A] text-paper text-xs font-medium transition-colors"
+                >
+                  Download MP4
+                </a>
+                <button
+                  id="btn-video-new"
+                  type="button"
+                  class="px-2.5 py-1 rounded border border-hairline hover:border-ink text-xs text-ink"
+                >
+                  New Video
+                </button>
+              </div>
+            </div>
+
+            <div class="w-full rounded border border-hairline bg-[#0E0E0E] overflow-hidden">
+              <video id="video-player" controls playsinline class="w-full max-h-[460px] mx-auto"></video>
+            </div>
+
+            <div id="video-playback-note" class="hidden px-3 py-2 rounded bg-[#FEFCE8] border border-[#FDE68A] text-xs text-[#713F12]">
+              Inline playback may require downloading this file on hosts without <code>ffmpeg</code>. Use <strong>Download MP4</strong> above.
+            </div>
+
+            <!-- Video Summary Row -->
+            <div class="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-hairline border border-hairline rounded bg-canvas">
+              <div class="px-3.5 py-2.5">
+                <div class="text-[11px] text-faint">Frames</div>
+                <div id="vid-stat-frames" class="text-sm font-semibold font-mono tabular-nums text-ink mt-0.5">0</div>
+              </div>
+              <div class="px-3.5 py-2.5">
+                <div class="text-[11px] text-faint">Defect Frames</div>
+                <div id="vid-stat-defect-frames" class="text-sm font-semibold font-mono tabular-nums text-ink mt-0.5">0 (0%)</div>
+              </div>
+              <div class="px-3.5 py-2.5">
+                <div class="text-[11px] text-faint">Total Hits</div>
+                <div id="vid-stat-total-hits" class="text-sm font-semibold font-mono tabular-nums text-ink mt-0.5">0</div>
+              </div>
+              <div class="px-3.5 py-2.5">
+                <div class="text-[11px] text-faint">Speed</div>
+                <div id="vid-stat-fps" class="text-sm font-semibold font-mono tabular-nums text-ink mt-0.5">0.0 FPS</div>
+              </div>
+            </div>
+
+            <!-- Per-Class Breakdown -->
+            <div class="pt-1">
+              <div class="text-xs font-semibold text-ink mb-2.5">Detections by Class</div>
+              <div id="video-class-breakdown" class="flex flex-col gap-2 text-xs"></div>
+            </div>
+          </div>
+
+          <div id="video-error" class="hidden px-3.5 py-2.5 rounded bg-paper border border-red-300 text-xs text-red-700"></div>
+        </div>
+      </section>
+
+      <!-- RIGHT 4 COLS: Spectral Inspector (SSPE) & Detection Manifest -->
+      <aside class="lg:col-span-4 lg:border-l lg:border-hairline lg:pl-7 flex flex-col gap-6">
+
+        <!-- SSPE Spectral Inspector -->
+        <section class="flex flex-col gap-3.5">
+          <div class="flex items-baseline justify-between gap-2 pb-2.5 border-b border-hairline">
+            <div>
+              <h2 class="text-sm font-semibold text-ink">Spectral Inspector</h2>
+              <p class="text-[11px] text-faint">2D FFT &amp; Radial Profile (SSPE)</p>
+            </div>
+            <span id="spectral-roi-pill" class="font-mono text-[11px] text-faint">
+              NO ROI
+            </span>
+          </div>
+
+          <!-- Empty State -->
+          <div id="spectral-empty" class="py-8 px-4 rounded border border-dashed border-hairline bg-canvas text-center flex flex-col items-center gap-2">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.35" class="text-faint">
+              <circle cx="12" cy="12" r="9"></circle>
+              <circle cx="12" cy="12" r="4.5"></circle>
+              <path d="M12 3v18M3 12h18" stroke-opacity="0.45"></path>
+            </svg>
+            <p class="text-xs font-medium text-ink">Awaiting ROI</p>
+            <p class="text-[11px] text-faint leading-relaxed max-w-[240px]">
+              Inspect an image, video, or webcam snapshot to compute the 2D FFT magnitude and orientation-invariant radial curve.
+            </p>
+          </div>
+
+          <!-- Active Spectral Readout -->
+          <div id="spectral-body" class="hidden flex flex-col gap-4">
+            <!-- Spatial ROI & 2D FFT Pair -->
+            <div class="grid grid-cols-2 gap-3">
+              <div class="flex flex-col gap-1.5">
+                <div class="flex items-center justify-between text-[11px]">
+                  <span class="text-muted">ROI Patch</span>
+                  <span id="spectral-crop-dim" class="font-mono text-faint tabular-nums">--</span>
+                </div>
+                <div class="aspect-square rounded border border-hairline bg-canvas overflow-hidden flex items-center justify-center">
+                  <img id="spectral-roi-img" src="" alt="Cropped defect ROI patch" class="w-full h-full object-contain" />
+                </div>
+              </div>
+
+              <div class="flex flex-col gap-1.5">
+                <div class="flex items-center justify-between text-[11px]">
+                  <span class="text-muted">2D FFT</span>
+                  <span class="font-mono text-faint">log|F|</span>
+                </div>
+                <div class="aspect-square rounded border border-hairline bg-[#0E0E0E] overflow-hidden flex items-center justify-center">
+                  <img id="spectral-fft-img" src="" alt="2D FFT log-magnitude spectrum" class="w-full h-full object-contain" />
+                </div>
+              </div>
+            </div>
+
+            <!-- 1D Radial Frequency Profile Chart -->
+            <div class="flex flex-col gap-1.5">
+              <div class="flex items-center justify-between text-[11px]">
+                <span class="text-muted">1D Radial Frequency Profile</span>
+                <span class="font-mono text-faint">0 &rarr; f<sub>N</sub></span>
+              </div>
+              <div class="h-36 w-full rounded border border-hairline bg-paper p-2">
+                <canvas id="radial-spectrum-chart"></canvas>
+              </div>
+            </div>
+
+            <!-- Clean Hairline 4-Metric Strip -->
+            <div class="grid grid-cols-4 divide-x divide-hairline border-y border-hairline py-2.5 text-center">
+              <div class="px-1">
+                <div class="text-[10px] text-faint">HFER</div>
+                <div id="sp-metric-hfer" class="text-xs font-semibold font-mono tabular-nums text-ink mt-0.5">0.000</div>
+              </div>
+              <div class="px-1">
+                <div class="text-[10px] text-faint">Entropy</div>
+                <div id="sp-metric-entropy" class="text-xs font-semibold font-mono tabular-nums text-ink mt-0.5">0.000</div>
+              </div>
+              <div class="px-1">
+                <div class="text-[10px] text-faint">Peak f</div>
+                <div id="sp-metric-peak" class="text-xs font-semibold font-mono tabular-nums text-ink mt-0.5">0.00</div>
+              </div>
+              <div class="px-1">
+                <div class="text-[10px] text-faint">Aniso</div>
+                <div id="sp-metric-aniso" class="text-xs font-semibold font-mono tabular-nums text-ink mt-0.5">0.000</div>
+              </div>
+            </div>
+
+            <!-- Concise Spectral Interpretation -->
+            <p id="spectral-interpretation" class="text-xs text-muted leading-relaxed"></p>
+          </div>
+        </section>
+
+        <!-- Detection Manifest -->
+        <section class="flex flex-col gap-2.5">
+          <div class="flex items-baseline justify-between gap-2 pb-2.5 border-b border-hairline">
+            <div>
+              <h2 class="text-sm font-semibold text-ink">Detections</h2>
+              <p class="text-[11px] text-faint">Click any ROI to inspect its spectrum</p>
+            </div>
+            <span id="manifest-count-badge" class="font-mono text-xs tabular-nums text-muted">0</span>
+          </div>
+
+          <div id="manifest-list" class="divide-y divide-hairline max-h-[320px] overflow-y-auto">
+            <div class="py-6 text-center text-xs text-faint">
+              No active detections yet.
+            </div>
+          </div>
+        </section>
+
+      </aside>
+    </div>
+  </main>
+
+  <!-- Minimal Toast Container -->
+  <div id="toast-container" aria-live="polite" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm"></div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      // =========================================================================
+      // Application State
+      // =========================================================================
+      const state = {
+        mode: 'webcam',
+        conf: 0.35,
+        showBoxes: true,
+        modelStatus: null,
+
+        ws: null,
+        mediaStream: null,
+        webcamRunning: false,
+        inFlight: false,
+        lastAutoFftTs: 0,
+        lastWebcamRawFrame: null,
+        lastWebcamDetections: [],
+        selectedRoiId: 1,
+
+        lastImageFile: null,
+        lastInspectionId: null,
+        lastAnnotatedUrl: null,
+        lastOriginalUrl: null,
+        lastImageDims: null,
+        showingOriginal: false,
+        lastImageDetections: [],
+
+        selectedVideoFile: null,
+        radialChart: null,
+      };
+
+      const grabCanvas = document.createElement('canvas');
+      const grabCtx = grabCanvas.getContext('2d');
+
+      const $ = (id) => document.getElementById(id);
+
+      const els = {
+        hardwareLabel: $('hardware-label'),
+        btnReloadWeights: $('btn-reload-weights'),
+        reloadIcon: $('reload-icon'),
+        demoBanner: $('demo-banner'),
+        demoBannerText: $('demo-banner-text'),
+
+        telemetryModel: $('telemetry-model'),
+        telemetryModelTag: $('telemetry-model-tag'),
+        telemetryClasses: $('telemetry-classes'),
+        telemetryFps: $('telemetry-fps'),
+        telemetryLatency: $('telemetry-latency'),
+        telemetryDefects: $('telemetry-defects'),
+        telemetryDefectsUnit: $('telemetry-defects-unit'),
+        telemetryDefectsSub: $('telemetry-defects-sub'),
+        telemetryConfPill: $('telemetry-conf-pill'),
+        telemetryModeLabel: $('telemetry-mode-label'),
+        telemetryQcDot: $('telemetry-qc-dot'),
+        telemetryQcStatus: $('telemetry-qc-status'),
+        telemetryQcSub: $('telemetry-qc-sub'),
+
+        confSlider: $('conf-slider'),
+        confValue: $('conf-value'),
+        toggleBoxes: $('toggle-boxes'),
+        toggleBoxesKnob: $('toggle-boxes-knob'),
+        toggleBoxesText: $('toggle-boxes-text'),
+
+        webcamCanvas: $('webcam-canvas'),
+        webcamVideo: $('webcam-video'),
+        webcamHud: $('webcam-hud'),
+        webcamHudFps: $('webcam-hud-fps'),
+        webcamHudVerdict: $('webcam-hud-verdict'),
+        webcamEmpty: $('webcam-empty'),
+        webcamError: $('webcam-error'),
+        webcamErrorMsg: $('webcam-error-msg'),
+        btnStartWebcamCta: $('btn-start-webcam-cta'),
+        btnToggleWebcam: $('btn-toggle-webcam'),
+        btnToggleWebcamText: $('btn-toggle-webcam-text'),
+        btnWebcamSnapshot: $('btn-webcam-snapshot'),
+        webcamDeviceSelect: $('webcam-device-select'),
+        chkAutoFft: $('chk-auto-fft'),
+
+        imageDropzone: $('image-dropzone'),
+        imageFileInput: $('image-file-input'),
+        imageLoading: $('image-loading'),
+        imageResultContainer: $('image-result-container'),
+        imageQcBadge: $('image-qc-badge'),
+        imageFilename: $('image-filename'),
+        imageDimensions: $('image-dimensions'),
+        btnImageCompare: $('btn-image-compare'),
+        btnImageFullFft: $('btn-image-full-fft'),
+        btnImageDownload: $('btn-image-download'),
+        btnImageReset: $('btn-image-reset'),
+        imageOutput: $('image-output'),
+        imageError: $('image-error'),
+
+        videoDropzone: $('video-dropzone'),
+        videoFileInput: $('video-file-input'),
+        videoSelectedBar: $('video-selected-bar'),
+        videoSelectedName: $('video-selected-name'),
+        videoSelectedSize: $('video-selected-size'),
+        btnVideoClear: $('btn-video-clear'),
+        btnVideoProcess: $('btn-video-process'),
+        videoProcessing: $('video-processing'),
+        videoResultContainer: $('video-result-container'),
+        videoQcBadge: $('video-qc-badge'),
+        videoResultName: $('video-result-name'),
+        videoCodecTag: $('video-codec-tag'),
+        btnVideoDownload: $('btn-video-download'),
+        btnVideoNew: $('btn-video-new'),
+        videoPlayer: $('video-player'),
+        videoPlaybackNote: $('video-playback-note'),
+        vidStatFrames: $('vid-stat-frames'),
+        vidStatDefectFrames: $('vid-stat-defect-frames'),
+        vidStatTotalHits: $('vid-stat-total-hits'),
+        vidStatFps: $('vid-stat-fps'),
+        videoClassBreakdown: $('video-class-breakdown'),
+        videoError: $('video-error'),
+
+        spectralRoiPill: $('spectral-roi-pill'),
+        spectralEmpty: $('spectral-empty'),
+        spectralBody: $('spectral-body'),
+        spectralCropDim: $('spectral-crop-dim'),
+        spectralRoiImg: $('spectral-roi-img'),
+        spectralFftImg: $('spectral-fft-img'),
+        radialChartCanvas: $('radial-spectrum-chart'),
+        spMetricHfer: $('sp-metric-hfer'),
+        spMetricEntropy: $('sp-metric-entropy'),
+        spMetricPeak: $('sp-metric-peak'),
+        spMetricAniso: $('sp-metric-aniso'),
+        spectralInterpretation: $('spectral-interpretation'),
+        manifestCountBadge: $('manifest-count-badge'),
+        manifestList: $('manifest-list'),
+
+        toastContainer: $('toast-container'),
+      };
+
+      const webcamCtx = els.webcamCanvas.getContext('2d');
+
+      // =========================================================================
+      // Utilities
+      // =========================================================================
+      function showToast(message, tone = 'info') {
+        const styles = {
+          info: 'bg-ink text-paper border-ink',
+          success: 'bg-ink text-paper border-ink',
+          warning: 'bg-[#FEFCE8] text-[#713F12] border-[#FDE68A]',
+          error: 'bg-paper text-red-700 border-red-300',
+        };
+        const el = document.createElement('div');
+        el.className = `px-3.5 py-2 rounded border text-xs font-medium transition-opacity duration-200 ${styles[tone] || styles.info}`;
+        el.textContent = message;
+        els.toastContainer.appendChild(el);
+        setTimeout(() => {
+          el.style.opacity = '0';
+          setTimeout(() => el.remove(), 220);
+        }, 3200);
+      }
+
+      function formatBytes(bytes) {
+        if (!bytes) return '0 B';
+        const units = ['B', 'KB', 'MB', 'GB'];
+        const i = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)));
+        return `${(bytes / Math.pow(1024, i)).toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
+      }
+
+      function escapeHtml(text) {
+        return String(text)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function debounce(fn, delayMs) {
+        let timer = null;
+        return (...args) => {
+          clearTimeout(timer);
+          timer = setTimeout(() => fn(...args), delayMs);
+        };
+      }
+
+      // =========================================================================
+      // Telemetry & Model Status
+      // =========================================================================
+      function applyModelStatus(status) {
+        state.modelStatus = status;
+        els.hardwareLabel.textContent = status.device === 'cpu'
+          ? 'CPU'
+          : `CUDA · ${status.device_name.replace('NVIDIA ', '').replace('GeForce ', '')}`;
+
+        els.telemetryModel.textContent = status.active_model;
+        els.telemetryClasses.textContent = `${status.num_classes} classes${status.is_demo_mode ? ' · COCO' : ' · Custom QC'}`;
+
+        if (status.is_demo_mode) {
+          els.telemetryModelTag.textContent = 'DEMO';
+          els.telemetryModelTag.className = 'font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#FEFCE8] text-[#854D0E] border border-[#FDE68A]';
+          els.demoBanner.classList.remove('hidden');
+          if (status.demo_badge_text) {
+            els.demoBannerText.textContent = status.demo_badge_text;
+          }
+        } else {
+          els.telemetryModelTag.textContent = 'CUSTOM';
+          els.telemetryModelTag.className = 'font-mono text-[10px] px-1.5 py-0.5 rounded bg-ink text-paper';
+          els.demoBanner.classList.add('hidden');
+        }
+      }
+
+      function updateTelemetry({ fps, inferenceMs, defectCount, qcStatus, subText, unit = 'detections' }) {
+        if (typeof fps === 'number') {
+          els.telemetryFps.textContent = fps.toFixed(1);
+        }
+        if (typeof inferenceMs === 'number') {
+          els.telemetryLatency.textContent = `Inference ${inferenceMs.toFixed(1)} ms`;
+        }
+        if (typeof defectCount === 'number') {
+          els.telemetryDefects.textContent = String(defectCount);
+          els.telemetryDefectsUnit.textContent = unit;
+        }
+        if (subText !== undefined) {
+          els.telemetryDefectsSub.textContent = subText;
+        }
+
+        if (qcStatus === 'PASS') {
+          els.telemetryQcDot.className = 'w-2 h-2 rounded-full bg-[#15803D] shrink-0';
+          els.telemetryQcStatus.textContent = 'PASS';
+          els.telemetryQcStatus.className = 'text-sm sm:text-[15px] font-semibold tracking-tight text-ink';
+          els.telemetryQcSub.textContent = '0 defects above threshold';
+        } else if (qcStatus === 'REJECT') {
+          els.telemetryQcDot.className = 'w-2 h-2 rounded-full bg-[#DC2626] shrink-0';
+          els.telemetryQcStatus.textContent = 'DEFECT DETECTED';
+          els.telemetryQcStatus.className = 'text-sm sm:text-[15px] font-semibold tracking-tight text-[#B91C1C]';
+          els.telemetryQcSub.textContent = 'QC verdict: REJECT';
+        } else {
+          els.telemetryQcDot.className = 'w-2 h-2 rounded-full bg-faint shrink-0';
+          els.telemetryQcStatus.textContent = 'STANDBY';
+          els.telemetryQcStatus.className = 'text-sm sm:text-[15px] font-semibold tracking-tight text-muted';
+          els.telemetryQcSub.textContent = 'Start camera or upload media';
+        }
+      }
+
+      async function fetchModelStatus() {
+        try {
+          const res = await fetch('/api/status');
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          applyModelStatus(await res.json());
+        } catch {
+          els.telemetryModel.textContent = 'Backend offline';
+          els.hardwareLabel.textContent = 'Offline';
+          showToast('Unable to reach UniSpector-QC API.', 'error');
+        }
+      }
+
+      els.btnReloadWeights.addEventListener('click', async () => {
+        els.btnReloadWeights.disabled = true;
+        els.reloadIcon.classList.add('animate-spin');
+        try {
+          const res = await fetch('/api/model/reload', { method: 'POST' });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.detail || 'Reload failed');
+          applyModelStatus(data);
+          showToast(
+            data.is_demo_mode
+              ? 'weights/best.pt not found — staying in Demo Mode.'
+              : `Loaded custom weights: ${data.active_model}`,
+            data.is_demo_mode ? 'warning' : 'success'
+          );
+        } catch (err) {
+          showToast(`Weight reload failed: ${err.message}`, 'error');
+        } finally {
+          els.btnReloadWeights.disabled = false;
+          els.reloadIcon.classList.remove('animate-spin');
+        }
+      });
+
+      // =========================================================================
+      // Monochrome Chart.js — 1D Radial Frequency Profile (SSPE)
+      // =========================================================================
+      function renderSpectralAnalysis(spectral) {
+        if (!spectral) {
+          els.spectralEmpty.classList.remove('hidden');
+          els.spectralBody.classList.add('hidden');
+          els.spectralRoiPill.textContent = 'NO ROI';
+          els.spectralRoiPill.className = 'font-mono text-[11px] text-faint';
+          return;
+        }
+
+        els.spectralEmpty.classList.add('hidden');
+        els.spectralBody.classList.remove('hidden');
+
+        const confStr = spectral.confidence > 0 ? ` ${(spectral.confidence * 100).toFixed(0)}%` : '';
+        els.spectralRoiPill.textContent = `#${spectral.roi_id} ${spectral.class_name}${confStr}`;
+        els.spectralRoiPill.className = 'font-mono text-[11px] font-medium text-ink';
+
+        els.spectralCropDim.textContent = `${spectral.crop_size.width}×${spectral.crop_size.height}`;
+        els.spectralRoiImg.src = spectral.roi_patch_b64;
+        els.spectralFftImg.src = spectral.fft_spectrum_b64;
+
+        const m = spectral.metrics;
+        els.spMetricHfer.textContent = m.high_freq_energy_ratio.toFixed(3);
+        els.spMetricEntropy.textContent = m.spectral_entropy.toFixed(3);
+        els.spMetricPeak.textContent = m.peak_spatial_freq.toFixed(2);
+        els.spMetricAniso.textContent = m.anisotropy_index.toFixed(3);
+        els.spectralInterpretation.textContent = spectral.interpretation;
+
+        const labels = spectral.radial_frequencies.map((f) => f.toFixed(2));
+        const values = spectral.radial_profile;
+        const rawLogs = spectral.radial_log_magnitude || values;
+
+        if (!state.radialChart) {
+          const ctx = els.radialChartCanvas.getContext('2d');
+          state.radialChart = new Chart(ctx, {
+            type: 'line',
+            data: {
+              labels,
+              datasets: [
+                {
+                  label: 'Radial Magnitude',
+                  data: values,
+                  borderColor: '#111111',
+                  backgroundColor: 'rgba(17, 17, 17, 0.06)',
+                  borderWidth: 1.75,
+                  pointRadius: 0,
+                  pointHoverRadius: 3.5,
+                  pointHoverBackgroundColor: '#111111',
+                  fill: true,
+                  tension: 0.25,
+                },
+              ],
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              animation: { duration: 150 },
+              interaction: { mode: 'index', intersect: false },
+              plugins: {
+                legend: { display: false },
+                tooltip: {
+                  backgroundColor: '#111111',
+                  titleColor: '#FFFFFF',
+                  bodyColor: '#E5E5E0',
+                  padding: 8,
+                  cornerRadius: 4,
+                  titleFont: { family: '"JetBrains Mono", monospace', size: 10 },
+                  bodyFont: { family: '"JetBrains Mono", monospace', size: 10 },
+                  callbacks: {
+                    title: (items) => `f = ${items[0].label} fN`,
+                    label: (item) => {
+                      const idx = item.dataIndex;
+                      const raw = state.radialChart._rawLogs ? state.radialChart._rawLogs[idx] : null;
+                      return raw != null
+                        ? `Norm ${Number(item.raw).toFixed(3)} · Log ${Number(raw).toFixed(2)}`
+                        : `Norm ${Number(item.raw).toFixed(3)}`;
+                    },
+                  },
+                },
+              },
+              scales: {
+                x: {
+                  grid: { color: '#F0F0EC' },
+                  border: { color: '#E5E5E0' },
+                  ticks: {
+                    color: '#7A7A72',
+                    font: { family: '"JetBrains Mono", monospace', size: 9.5 },
+                    maxTicksLimit: 6,
+                  },
+                },
+                y: {
+                  min: 0,
+                  max: 1.05,
+                  grid: { color: '#F0F0EC' },
+                  border: { color: '#E5E5E0' },
+                  ticks: {
+                    color: '#7A7A72',
+                    font: { family: '"JetBrains Mono", monospace', size: 9.5 },
+                    stepSize: 0.5,
+                  },
+                },
+              },
+            },
+          });
+        } else {
+          state.radialChart.data.labels = labels;
+          state.radialChart.data.datasets[0].data = values;
+        }
+        state.radialChart._rawLogs = rawLogs;
+        state.radialChart.update('none');
+      }
+
+      // =========================================================================
+      // Minimalist Detection Manifest
+      // =========================================================================
+      function renderManifest(detections, sourceMode, qcStatus = null) {
+        els.manifestCountBadge.textContent = String(detections.length);
+
+        if (!detections.length) {
+          if (qcStatus === 'PASS') {
+            els.manifestList.innerHTML = `
+              <div class="py-6 text-center">
+                <p class="text-xs font-medium text-ink">QC PASS — Zero defects flagged</p>
+                <p class="text-[11px] text-faint mt-1">All regions below ${state.conf.toFixed(2)} threshold.</p>
+              </div>
+            `;
+          } else {
+            els.manifestList.innerHTML = `
+              <div class="py-6 text-center text-xs text-faint">
+                No active detections yet.
+              </div>
+            `;
+          }
+          return;
+        }
+
+        els.manifestList.innerHTML = detections
+          .map((det) => {
+            const isVideoSummary = sourceMode === 'video';
+            const isSelected = !isVideoSummary && det.id === state.selectedRoiId;
+            const pct = (det.confidence * 100).toFixed(1);
+            const [x1, y1, x2, y2] = det.bbox;
+            const tag = isVideoSummary ? 'div' : 'button';
+            const attrs = isVideoSummary
+              ? ''
+              : `type="button" data-roi-id="${det.id}" data-source-mode="${sourceMode}"`;
+            const metaLeft = isVideoSummary
+              ? `${det.count ?? ''} frame hits`
+              : `[${x1}, ${y1}, ${x2}, ${y2}]`;
+            const metaRight = isVideoSummary
+              ? 'Summary'
+              : (isSelected ? 'Selected' : 'FFT →');
+
+            const isNormalObj = !isVideoSummary && det.is_defect === false;
+            return `
+              <${tag}
+                ${attrs}
+                class="${isVideoSummary ? '' : 'manifest-item cursor-pointer '}w-full text-left py-2.5 px-2 transition-colors duration-150 ${
+                  isSelected ? 'bg-subtle' : (isVideoSummary ? '' : 'hover:bg-canvas')
+                }"
+              >
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <span class="w-2 h-2 rounded-full shrink-0" style="background:${escapeHtml(det.color)}"></span>
+                    <span class="font-mono text-[10.5px] text-faint">${isNormalObj ? 'OK' : `ROI-${det.id}`}</span>
+                    <span class="text-xs font-medium text-ink truncate">${escapeHtml(det.class_name)}</span>
+                  </div>
+                  <span class="font-mono text-xs font-medium tabular-nums text-ink shrink-0">${pct}%</span>
+                </div>
+                <div class="mt-1 flex items-center justify-between text-[10.5px] font-mono text-faint tabular-nums">
+                  <span>${metaLeft}</span>
+                  <span class="${isSelected ? 'text-ink font-medium' : 'text-faint'}">${metaRight}</span>
+                </div>
+              </${tag}>
+            `;
+          })
+          .join('');
+
+        els.manifestList.querySelectorAll('.manifest-item').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            inspectDetectionRoi(Number(btn.dataset.roiId), btn.dataset.sourceMode);
+          });
+        });
+      }
+
+      async function inspectDetectionRoi(roiId, srcMode) {
+        const list = srcMode === 'image' ? state.lastImageDetections : state.lastWebcamDetections;
+        const det = list.find((d) => d.id === roiId);
+        if (!det) return;
+
+        state.selectedRoiId = roiId;
+        renderManifest(list, srcMode, 'REJECT');
+
+        const payload = {
+          bbox: det.bbox,
+          class_name: det.class_name,
+          confidence: det.confidence,
+          roi_id: det.id,
+          show_boxes: state.showBoxes,
+        };
+
+        if (srcMode === 'image' && state.lastInspectionId) {
+          payload.inspection_id = state.lastInspectionId;
+        } else if (srcMode === 'webcam' && state.lastWebcamRawFrame) {
+          payload.image_base64 = state.lastWebcamRawFrame;
+        } else {
+          return;
+        }
+
+        try {
+          const res = await fetch('/api/spectral/roi', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.detail || 'Spectral analysis failed');
+          renderSpectralAnalysis(data.spectral);
+          if (srcMode === 'image' && data.annotated_image && !state.showingOriginal) {
+            state.lastAnnotatedUrl = data.annotated_image;
+            els.imageOutput.src = data.annotated_image;
+            els.btnImageDownload.href = data.annotated_image;
+          }
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      }
+
+      // =========================================================================
+      // Mode Switching & Shared Controls
+      // =========================================================================
+      const tabButtons = document.querySelectorAll('.mode-tab');
+      const tabPanels = {
+        webcam: $('panel-webcam'),
+        image: $('panel-image'),
+        video: $('panel-video'),
+      };
+
+      function switchMode(newMode) {
+        if (state.mode === newMode) return;
+        if (state.mode === 'webcam' && state.webcamRunning) {
+          stopWebcam();
+        }
+        state.mode = newMode;
+        els.telemetryModeLabel.textContent = newMode.toUpperCase();
+
+        tabButtons.forEach((btn) => {
+          const active = btn.dataset.mode === newMode;
+          btn.setAttribute('aria-selected', String(active));
+          btn.className = active
+            ? 'mode-tab pb-3 text-sm font-semibold text-ink border-b-2 border-ink transition-colors duration-150 whitespace-nowrap'
+            : 'mode-tab pb-3 text-sm font-medium text-faint hover:text-ink border-b-2 border-transparent transition-colors duration-150 whitespace-nowrap';
+        });
+
+        Object.entries(tabPanels).forEach(([key, panel]) => {
+          panel.classList.toggle('hidden', key !== newMode);
+        });
+      }
+
+      tabButtons.forEach((btn) => {
+        btn.addEventListener('click', () => switchMode(btn.dataset.mode));
+      });
+
+      const debouncedImageReinspect = debounce(() => {
+        if (state.mode === 'image' && state.lastImageFile) {
+          runImageInspection(state.lastImageFile, true);
+        }
+      }, 240);
+
+      els.confSlider.addEventListener('input', (e) => {
+        state.conf = parseFloat(e.target.value);
+        els.confValue.textContent = state.conf.toFixed(2);
+        els.telemetryConfPill.innerHTML = `conf &ge; ${state.conf.toFixed(2)}`;
+        debouncedImageReinspect();
+      });
+
+      els.toggleBoxes.addEventListener('click', () => {
+        state.showBoxes = !state.showBoxes;
+        els.toggleBoxes.setAttribute('aria-checked', String(state.showBoxes));
+        els.toggleBoxesText.textContent = state.showBoxes ? 'ON' : 'OFF';
+        if (state.showBoxes) {
+          els.toggleBoxes.classList.replace('bg-[#D4D4CE]', 'bg-ink');
+          els.toggleBoxesKnob.classList.replace('translate-x-[3px]', 'translate-x-[17px]');
+        } else {
+          els.toggleBoxes.classList.replace('bg-ink', 'bg-[#D4D4CE]');
+          els.toggleBoxesKnob.classList.replace('translate-x-[17px]', 'translate-x-[3px]');
+        }
+        if (state.mode === 'image' && state.lastImageFile) {
+          runImageInspection(state.lastImageFile, true);
+        }
+      });
+
+      // =========================================================================
+      // MODE 1: Real-Time Webcam
+      // =========================================================================
+      async function populateCameras() {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const cams = devices.filter((d) => d.kind === 'videoinput');
+        if (cams.length <= 1) {
+          els.webcamDeviceSelect.classList.add('hidden');
+          return;
+        }
+        const current = els.webcamDeviceSelect.value;
+        els.webcamDeviceSelect.innerHTML = cams
+          .map((cam, idx) => `<option value="${escapeHtml(cam.deviceId)}">${escapeHtml(cam.label || `Camera ${idx + 1}`)}</option>`)
+          .join('');
+        if (current) els.webcamDeviceSelect.value = current;
+        els.webcamDeviceSelect.classList.remove('hidden');
+      }
+
+      async function startWebcam() {
+        els.webcamError.classList.add('hidden');
+
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          els.webcamErrorMsg.textContent = 'Webcam API requires HTTPS or localhost.';
+          els.webcamError.classList.remove('hidden');
+          return;
+        }
+
+        try {
+          const selectedId = els.webcamDeviceSelect.value;
+          const videoConstraints = {
+            width: { ideal: 960 },
+            height: { ideal: 540 },
+            frameRate: { ideal: 30 },
+          };
+          if (selectedId) videoConstraints.deviceId = { exact: selectedId };
+
+          state.mediaStream = await navigator.mediaDevices.getUserMedia({ video: videoConstraints, audio: false });
+          els.webcamVideo.srcObject = state.mediaStream;
+          await els.webcamVideo.play();
+          await populateCameras();
+        } catch (err) {
+          els.webcamErrorMsg.textContent = `Camera access error: ${err.message || err.name}. Allow webcam permission or switch to Image / Video Inspection.`;
+          els.webcamError.classList.remove('hidden');
+          return;
+        }
+
+        const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        state.ws = new WebSocket(`${wsProto}//${window.location.host}/ws/webcam`);
+
+        state.ws.onopen = () => {
+          state.webcamRunning = true;
+          state.inFlight = false;
+          els.webcamEmpty.classList.add('hidden');
+          els.webcamCanvas.classList.remove('hidden');
+          els.webcamHud.classList.remove('hidden');
+          els.btnWebcamSnapshot.disabled = false;
+          els.btnToggleWebcamText.textContent = 'Stop Stream';
+          els.btnToggleWebcam.className = 'inline-flex items-center gap-2 px-3.5 py-1.5 rounded bg-paper hover:bg-subtle border border-ink text-ink font-medium text-xs transition-colors duration-150';
+          sendNextWebcamFrame(false);
+        };
+
+        state.ws.onmessage = (event) => {
+          state.inFlight = false;
+          if (!state.webcamRunning) return;
+
+          let data;
+          try {
+            data = JSON.parse(event.data);
+          } catch {
+            scheduleNextFrame();
+            return;
+          }
+
+          if (!data.ok) {
+            scheduleNextFrame();
+            return;
+          }
+
+          const img = new Image();
+          img.onload = () => {
+            if (els.webcamCanvas.width !== img.naturalWidth || els.webcamCanvas.height !== img.naturalHeight) {
+              els.webcamCanvas.width = img.naturalWidth;
+              els.webcamCanvas.height = img.naturalHeight;
+            }
+            webcamCtx.drawImage(img, 0, 0);
+            scheduleNextFrame();
+          };
+          img.onerror = () => scheduleNextFrame();
+          img.src = data.annotated_image;
+
+          const liveFps = data.stream_fps || data.fps || 0;
+          els.webcamHudFps.textContent = `${Number(liveFps).toFixed(1)} FPS`;
+
+          if (data.qc_status === 'PASS') {
+            els.webcamHudVerdict.textContent = 'PASS';
+            els.webcamHudVerdict.className = 'px-2.5 py-1 rounded bg-paper/90 border border-hairline text-[11px] font-mono font-medium text-[#15803D]';
+          } else {
+            els.webcamHudVerdict.textContent = `REJECT · ${data.defect_count}`;
+            els.webcamHudVerdict.className = 'px-2.5 py-1 rounded bg-paper/90 border border-red-300 text-[11px] font-mono font-medium text-[#B91C1C]';
+          }
+
+          state.lastWebcamDetections = data.detections || [];
+          updateTelemetry({
+            fps: liveFps,
+            inferenceMs: data.inference_ms,
+            defectCount: data.defect_count,
+            qcStatus: data.qc_status,
+            subText: data.defect_count > 0
+              ? data.detections.map((d) => d.class_name).slice(0, 3).join(', ')
+              : 'Live frame clear',
+          });
+
+          if (data.spectral) {
+            state.selectedRoiId = data.spectral.roi_id;
+            renderSpectralAnalysis(data.spectral);
+          }
+          renderManifest(state.lastWebcamDetections, 'webcam', data.qc_status);
+        };
+
+        state.ws.onerror = () => showToast('WebSocket error during webcam stream.', 'error');
+        state.ws.onclose = () => {
+          if (state.webcamRunning) stopWebcam();
+        };
+      }
+
+      function scheduleNextFrame() {
+        if (!state.webcamRunning) return;
+        requestAnimationFrame(() => sendNextWebcamFrame(false));
+      }
+
+      function captureRawWebcamJpeg() {
+        const vw = els.webcamVideo.videoWidth;
+        const vh = els.webcamVideo.videoHeight;
+        if (!vw || !vh) return null;
+
+        const maxW = 640;
+        const scale = vw > maxW ? maxW / vw : 1;
+        const cw = Math.round(vw * scale);
+        const ch = Math.round(vh * scale);
+
+        if (grabCanvas.width !== cw || grabCanvas.height !== ch) {
+          grabCanvas.width = cw;
+          grabCanvas.height = ch;
+        }
+        grabCtx.drawImage(els.webcamVideo, 0, 0, cw, ch);
+        return grabCanvas.toDataURL('image/jpeg', 0.78);
+      }
+
+      function sendNextWebcamFrame(forceSpectral = false) {
+        if (!state.webcamRunning || !state.ws || state.ws.readyState !== WebSocket.OPEN) return;
+        if (state.inFlight && !forceSpectral) return;
+
+        const dataUrl = captureRawWebcamJpeg();
+        if (!dataUrl) {
+          setTimeout(() => sendNextWebcamFrame(forceSpectral), 60);
+          return;
+        }
+
+        const now = performance.now();
+        const wantAutoFft = els.chkAutoFft.checked && (now - state.lastAutoFftTs >= 1000);
+        const includeSpectral = forceSpectral || wantAutoFft;
+        if (includeSpectral) {
+          state.lastAutoFftTs = now;
+          state.lastWebcamRawFrame = dataUrl;
+        }
+
+        state.inFlight = true;
+        state.ws.send(JSON.stringify({
+          image: dataUrl,
+          conf: state.conf,
+          show_boxes: state.showBoxes,
+          include_spectral: includeSpectral,
+          roi_index: 0,
+        }));
+      }
+
+      function stopWebcam() {
+        state.webcamRunning = false;
+        state.inFlight = false;
+        if (state.ws) {
+          try { state.ws.close(); } catch {}
+          state.ws = null;
+        }
+        if (state.mediaStream) {
+          state.mediaStream.getTracks().forEach((t) => t.stop());
+          state.mediaStream = null;
+        }
+        els.webcamVideo.srcObject = null;
+        els.webcamCanvas.classList.add('hidden');
+        els.webcamHud.classList.add('hidden');
+        els.webcamEmpty.classList.remove('hidden');
+        els.btnWebcamSnapshot.disabled = true;
+        els.btnToggleWebcamText.textContent = 'Start Stream';
+        els.btnToggleWebcam.className = 'inline-flex items-center gap-2 px-3.5 py-1.5 rounded bg-ink hover:bg-[#2A2A2A] text-paper font-medium text-xs transition-colors duration-150';
+      }
+
+      els.btnStartWebcamCta.addEventListener('click', startWebcam);
+      els.btnToggleWebcam.addEventListener('click', () => {
+        if (state.webcamRunning) stopWebcam();
+        else startWebcam();
+      });
+
+      els.webcamDeviceSelect.addEventListener('change', () => {
+        if (state.webcamRunning) {
+          stopWebcam();
+          startWebcam();
+        }
+      });
+
+      els.btnWebcamSnapshot.addEventListener('click', async () => {
+        if (!state.webcamRunning) return;
+        const rawFrame = captureRawWebcamJpeg();
+        if (!rawFrame) return;
+        state.lastWebcamRawFrame = rawFrame;
+
+        if (state.lastWebcamDetections.length > 0) {
+          await inspectDetectionRoi(state.lastWebcamDetections[0].id, 'webcam');
+          showToast('Snapshot captured — SSPE spectrum updated.', 'success');
+        } else {
+          try {
+            const res = await fetch('/api/spectral/roi', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                image_base64: rawFrame,
+                bbox: [0, 0, grabCanvas.width, grabCanvas.height],
+                class_name: 'Full Surface',
+                confidence: 0,
+                roi_id: 0,
+              }),
+            });
+            const data = await res.json();
+            if (res.ok && data.spectral) {
+              renderSpectralAnalysis(data.spectral);
+              showToast('Computed full-frame baseline FFT spectrum.', 'info');
+            }
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+        }
+      });
+
+      // =========================================================================
+      // MODE 2: Image Inspection
+      // =========================================================================
+      async function runImageInspection(file, silentKeepVisible = false) {
+        if (!file) return;
+        state.lastImageFile = file;
+        els.imageError.classList.add('hidden');
+        els.imageDropzone.classList.add('hidden');
+        if (!silentKeepVisible) {
+          els.imageResultContainer.classList.add('hidden');
+          els.imageLoading.classList.remove('hidden');
+        }
+
+        const formData = new FormData();
+        formData.append('file', file);
+        formData.append('conf', state.conf.toFixed(2));
+        formData.append('show_boxes', String(state.showBoxes));
+        formData.append('roi_index', '0');
+
+        try {
+          const res = await fetch('/api/detect/image', { method: 'POST', body: formData });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.detail || `Inspection failed (HTTP ${res.status})`);
+
+          state.lastInspectionId = data.inspection_id;
+          state.lastAnnotatedUrl = data.annotated_image;
+          state.lastOriginalUrl = data.original_image;
+          state.lastImageDims = data.original_size;
+          state.showingOriginal = false;
+          state.lastImageDetections = data.detections || [];
+          state.selectedRoiId = state.lastImageDetections.length ? state.lastImageDetections[0].id : 0;
+
+          els.imageOutput.src = data.annotated_image;
+          els.btnImageCompare.textContent = 'Original';
+          els.btnImageDownload.href = data.annotated_image;
+          els.btnImageDownload.download = `${(data.filename || 'surface').replace(/\.[^.]+$/, '')}_qc.jpg`;
+          els.imageFilename.textContent = data.filename || file.name;
+          els.imageDimensions.textContent = `${data.original_size.width}×${data.original_size.height}`;
+
+          if (data.qc_status === 'PASS') {
+            els.imageQcBadge.textContent = 'PASS';
+            els.imageQcBadge.className = 'px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-subtle text-[#15803D] border border-hairline';
+          } else {
+            els.imageQcBadge.textContent = `REJECT · ${data.defect_count}`;
+            els.imageQcBadge.className = 'px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-red-50 text-[#B91C1C] border border-red-200';
+          }
+
+          els.imageLoading.classList.add('hidden');
+          els.imageResultContainer.classList.remove('hidden');
+
+          updateTelemetry({
+            fps: data.fps,
+            inferenceMs: data.inference_ms,
+            defectCount: data.defect_count,
+            qcStatus: data.qc_status,
+            subText: data.defect_count > 0
+              ? [...new Set(data.detections.filter((d) => d.is_defect !== false).map((d) => d.class_name))].join(', ')
+              : data.filename,
+          });
+
+          renderManifest(state.lastImageDetections, 'image', data.qc_status);
+          renderSpectralAnalysis(data.spectral);
+        } catch (err) {
+          els.imageLoading.classList.add('hidden');
+          els.imageDropzone.classList.remove('hidden');
+          els.imageError.textContent = err.message || 'Image inspection failed.';
+          els.imageError.classList.remove('hidden');
+        }
+      }
+
+      els.imageDropzone.addEventListener('click', () => els.imageFileInput.click());
+      els.imageDropzone.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          els.imageFileInput.click();
+        }
+      });
+
+      els.imageFileInput.addEventListener('change', (e) => {
+        if (e.target.files && e.target.files[0]) {
+          runImageInspection(e.target.files[0]);
+          e.target.value = '';
+        }
+      });
+
+      ['dragenter', 'dragover'].forEach((evt) => {
+        els.imageDropzone.addEventListener(evt, (e) => {
+          e.preventDefault();
+          els.imageDropzone.classList.add('dropzone-active');
+        });
+      });
+      ['dragleave', 'drop'].forEach((evt) => {
+        els.imageDropzone.addEventListener(evt, (e) => {
+          e.preventDefault();
+          els.imageDropzone.classList.remove('dropzone-active');
+        });
+      });
+      els.imageDropzone.addEventListener('drop', (e) => {
+        const file = e.dataTransfer?.files?.[0];
+        if (file) runImageInspection(file);
+      });
+
+      window.addEventListener('paste', (e) => {
+        if (state.mode !== 'image') return;
+        const items = e.clipboardData?.items;
+        if (!items) return;
+        for (const item of items) {
+          if (item.type.startsWith('image/')) {
+            const file = item.getAsFile();
+            if (file) runImageInspection(file);
+            break;
+          }
+        }
+      });
+
+      els.btnImageCompare.addEventListener('click', () => {
+        if (!state.lastAnnotatedUrl || !state.lastOriginalUrl) return;
+        state.showingOriginal = !state.showingOriginal;
+        els.imageOutput.src = state.showingOriginal ? state.lastOriginalUrl : state.lastAnnotatedUrl;
+        els.btnImageCompare.textContent = state.showingOriginal ? 'Annotated' : 'Original';
+      });
+
+      els.btnImageFullFft.addEventListener('click', async () => {
+        if (!state.lastInspectionId || !state.lastImageDims) return;
+        try {
+          const res = await fetch('/api/spectral/roi', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              inspection_id: state.lastInspectionId,
+              bbox: [0, 0, state.lastImageDims.width, state.lastImageDims.height],
+              class_name: 'Full Surface',
+              confidence: 0,
+              roi_id: 0,
+              show_boxes: state.showBoxes,
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.detail || 'FFT extraction failed');
+          state.selectedRoiId = 0;
+          renderManifest(state.lastImageDetections, 'image', state.lastImageDetections.length ? 'REJECT' : 'PASS');
+          renderSpectralAnalysis(data.spectral);
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      });
+
+      els.btnImageReset.addEventListener('click', () => {
+        state.lastImageFile = null;
+        state.lastInspectionId = null;
+        state.lastImageDetections = [];
+        els.imageResultContainer.classList.add('hidden');
+        els.imageDropzone.classList.remove('hidden');
+        renderManifest([], 'image');
+        renderSpectralAnalysis(null);
+        updateTelemetry({ defectCount: 0, qcStatus: 'STANDBY', subText: 'Awaiting input' });
+      });
+
+      // =========================================================================
+      // MODE 3: Video Inspection
+      // =========================================================================
+      function selectVideoFile(file) {
+        if (!file) return;
+        state.selectedVideoFile = file;
+        els.videoError.classList.add('hidden');
+        els.videoResultContainer.classList.add('hidden');
+        els.videoSelectedName.textContent = file.name;
+        els.videoSelectedSize.textContent = formatBytes(file.size);
+        els.videoSelectedBar.classList.remove('hidden');
+      }
+
+      els.videoDropzone.addEventListener('click', () => els.videoFileInput.click());
+      els.videoDropzone.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          els.videoFileInput.click();
+        }
+      });
+      els.videoFileInput.addEventListener('change', (e) => {
+        if (e.target.files && e.target.files[0]) {
+          selectVideoFile(e.target.files[0]);
+          e.target.value = '';
+        }
+      });
+
+      ['dragenter', 'dragover'].forEach((evt) => {
+        els.videoDropzone.addEventListener(evt, (e) => {
+          e.preventDefault();
+          els.videoDropzone.classList.add('dropzone-active');
+        });
+      });
+      ['dragleave', 'drop'].forEach((evt) => {
+        els.videoDropzone.addEventListener(evt, (e) => {
+          e.preventDefault();
+          els.videoDropzone.classList.remove('dropzone-active');
+        });
+      });
+      els.videoDropzone.addEventListener('drop', (e) => {
+        const file = e.dataTransfer?.files?.[0];
+        if (file) selectVideoFile(file);
+      });
+
+      els.btnVideoClear.addEventListener('click', () => {
+        state.selectedVideoFile = null;
+        els.videoSelectedBar.classList.add('hidden');
+      });
+
+      els.btnVideoProcess.addEventListener('click', async () => {
+        if (!state.selectedVideoFile) return;
+
+        els.videoError.classList.add('hidden');
+        els.videoDropzone.classList.add('hidden');
+        els.videoSelectedBar.classList.add('hidden');
+        els.videoResultContainer.classList.add('hidden');
+        els.videoProcessing.classList.remove('hidden');
+
+        const formData = new FormData();
+        formData.append('file', state.selectedVideoFile);
+        formData.append('conf', state.conf.toFixed(2));
+        formData.append('show_boxes', String(state.showBoxes));
+
+        try {
+          const res = await fetch('/api/detect/video', { method: 'POST', body: formData });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.detail || `Video processing failed (HTTP ${res.status})`);
+
+          const s = data.summary;
+          els.videoResultName.textContent = data.filename;
+          els.videoCodecTag.textContent = `${s.resolution.width}×${s.resolution.height} · ${data.codec.toUpperCase()}`;
+          els.btnVideoDownload.href = data.download_url;
+          els.videoPlayer.src = data.video_url;
+          els.videoPlayer.load();
+
+          els.videoPlaybackNote.classList.toggle('hidden', Boolean(data.playable_in_browser));
+
+          if (data.qc_status === 'PASS') {
+            els.videoQcBadge.textContent = 'PASS';
+            els.videoQcBadge.className = 'px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-subtle text-[#15803D] border border-hairline';
+          } else {
+            els.videoQcBadge.textContent = `REJECT · ${s.total_defect_instances}`;
+            els.videoQcBadge.className = 'px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-red-50 text-[#B91C1C] border border-red-200';
+          }
+
+          els.vidStatFrames.textContent = String(s.total_frames);
+          els.vidStatDefectFrames.textContent = `${s.frames_with_defects} (${s.defect_frame_pct}%)`;
+          els.vidStatTotalHits.textContent = String(s.total_defect_instances);
+          els.vidStatFps.textContent = `${s.processing_fps.toFixed(1)} FPS`;
+
+          if (s.class_breakdown && s.class_breakdown.length > 0) {
+            const maxCnt = Math.max(...s.class_breakdown.map((c) => c.count), 1);
+            els.videoClassBreakdown.innerHTML = s.class_breakdown
+              .map((item) => `
+                <div class="flex items-center gap-3">
+                  <span class="w-28 truncate text-ink font-medium">${escapeHtml(item.class_name)}</span>
+                  <div class="flex-1 h-1.5 rounded-full bg-subtle overflow-hidden">
+                    <div class="h-full rounded-full bg-ink" style="width:${(item.count / maxCnt) * 100}%"></div>
+                  </div>
+                  <span class="w-12 text-right font-mono tabular-nums text-muted">${item.count}</span>
+                </div>
+              `)
+              .join('');
+          } else {
+            els.videoClassBreakdown.innerHTML = '<div class="text-muted">Zero detections across all video frames.</div>';
+          }
+
+          els.videoProcessing.classList.add('hidden');
+          els.videoResultContainer.classList.remove('hidden');
+
+          updateTelemetry({
+            fps: s.processing_fps,
+            inferenceMs: s.avg_inference_ms,
+            defectCount: s.total_defect_instances,
+            unit: 'frame hits',
+            qcStatus: data.qc_status,
+            subText: `${s.frames_with_defects}/${s.total_frames} frames with detections`,
+          });
+
+          renderSpectralAnalysis(data.peak_spectral);
+          renderManifest(
+            (s.class_breakdown || []).map((c, idx) => ({
+              id: idx + 1,
+              class_name: c.class_name,
+              count: c.count,
+              confidence: Math.min(1, c.count / Math.max(1, s.total_defect_instances)),
+              bbox: [0, 0, s.resolution.width, s.resolution.height],
+              color: c.color,
+            })),
+            'video',
+            data.qc_status
+          );
+          showToast(`Processed ${s.total_frames} frames in ${s.processing_time_sec}s.`, 'success');
+        } catch (err) {
+          els.videoProcessing.classList.add('hidden');
+          els.videoDropzone.classList.remove('hidden');
+          els.videoError.textContent = err.message || 'Video processing failed.';
+          els.videoError.classList.remove('hidden');
+        }
+      });
+
+      els.btnVideoNew.addEventListener('click', () => {
+        state.selectedVideoFile = null;
+        els.videoPlayer.pause();
+        els.videoPlayer.removeAttribute('src');
+        els.videoResultContainer.classList.add('hidden');
+        els.videoDropzone.classList.remove('hidden');
+        els.videoSelectedBar.classList.add('hidden');
+      });
+
+      window.addEventListener('beforeunload', () => {
+        if (state.webcamRunning) stopWebcam();
+      });
+
+      fetchModelStatus();
+    })();
+  </script>
+</body>
+</html>

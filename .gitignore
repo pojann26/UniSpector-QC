@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+env/
+
+# Training runs & temporary outputs
+runs/
+outputs/
+*.mp4
+*.avi
+*.mov
+!sample_test/*.mp4
+
+# Raw dataset images & labels (keep data.yaml, classes.txt, and folder structure)
+dataset/images/*/*
+!dataset/images/*/.gitkeep
+dataset/labels/*/*
+!dataset/labels/*/.gitkeep
+dataset/labels/*.cache
+
+# Base downloaded checkpoints (keep trained weights/best.pt at 5.5 MB + training_metrics.json)
+*.pt
+!weights/best.pt
+!weights/README.txt
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
